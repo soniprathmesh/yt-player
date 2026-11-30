@@ -1,4 +1,4 @@
-const CACHE = 'yt-v3-cache-v2';
+const CACHE = 'yt-v3-cache-v19';
 const BASE = '/re/yt-v3/';
 const SHELL = [BASE, BASE + 'manifest.json', BASE + 'icon-192.png', BASE + 'icon-512.png'];
 
