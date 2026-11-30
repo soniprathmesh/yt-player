@@ -2,17 +2,17 @@ YT PLAYER - bundle
 ==================
 
 android-app/        Android Studio project (open this folder in Android Studio)
-web/re/yt-v3/       Website files -> upload to  https://academichub.dev/re/yt-v3/
+web/re/yt-v3/       Website files -> upload to  https://aiml.mrsoni.in/re/yt-v3/
 
 ORDER
 1) Upload the files inside web/re/yt-v3/ so that
-   https://academichub.dev/re/yt-v3/  opens the player.
+   https://aiml.mrsoni.in/re/yt-v3/  opens the player.
 2) Open android-app/ in Android Studio, let it sync, press Run (or Build APK).
 
 If your domain or path ever changes, edit these two lines in
 android-app/app/src/main/java/dev/academichub/ytplayer/MainActivity.kt :
-    private val appUrl  = "https://academichub.dev/re/yt-v3/"
-    private val appHost = "academichub.dev"
+    private val appUrl  = "https://aiml.mrsoni.in/re/yt-v3/"
+    private val appHost = "aiml.mrsoni.in"
 
 BUILD WITHOUT ANDROID STUDIO
 ============================

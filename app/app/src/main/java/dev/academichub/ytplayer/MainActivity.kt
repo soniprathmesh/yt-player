@@ -13,12 +13,17 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
+import android.view.Gravity
 import android.widget.Toast
+import android.widget.FrameLayout
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -46,7 +51,11 @@ class MainActivity : AppCompatActivity() {
     private val appHost = "aiml.mrsoni.in"
     // ========================================================
 
+    private lateinit var root: FrameLayout
     private lateinit var web: BgWebView
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var fullscreenContainer: FrameLayout? = null
 
     // Set by the web page: true once a video has been loaded
     @Volatile
@@ -62,8 +71,16 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        root = FrameLayout(this)
         web = BgWebView(this)
-        setContentView(web)
+        root.addView(
+            web,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(root)
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -71,7 +88,47 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
         }
 
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                if (customView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+
+                customView = view
+                customViewCallback = callback
+
+                val container = FrameLayout(this@MainActivity).apply {
+                    setBackgroundColor(0xFF000000.toInt())
+                    addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER
+                        )
+                    )
+                }
+                fullscreenContainer = container
+                root.addView(
+                    container,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                web.visibility = View.GONE
+                enterFullscreenUi()
+            }
+
+            override fun onHideCustomView() {
+                exitCustomView()
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 pageLoaded = false
@@ -154,6 +211,10 @@ class MainActivity : AppCompatActivity() {
         // Back button: first let the page close its search panel; only then leave the app
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (customView != null) {
+                    exitCustomView()
+                    return
+                }
                 web.evaluateJavascript("(window.onBackPress ? onBackPress() : false)") { result ->
                     if (result != "true") {
                         isEnabled = false
@@ -204,7 +265,7 @@ class MainActivity : AppCompatActivity() {
                 hasLink = true
             } else if (i.action == Intent.ACTION_VIEW && data != null) {
                 url = if (data.scheme == "https") {
-                    data.toString()                          // https://academichub.dev/re/yt-v3/?code=...
+                    data.toString()                          // https://aiml.mrsoni.in/re/yt-v3/?code=...
                 } else {
                     val q = data.encodedQuery                // myyt://play?code=...&list=...
                     if (q.isNullOrBlank()) appUrl else "$appUrl?$q"
@@ -309,11 +370,58 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        exitCustomView()
         PlayerBus.command = null
         PlayerBus.seek = null
         stopService(Intent(this, KeepAliveService::class.java))
         web.destroy()
         super.onDestroy()
+    }
+
+    private fun enterFullscreenUi() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        }
+    }
+
+    private fun exitFullscreenUi() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    private fun exitCustomView() {
+        val view = customView ?: return
+        val container = fullscreenContainer
+
+        try {
+            container?.removeView(view)
+            root.removeView(container)
+        } catch (_: Exception) {
+        }
+
+        customView = null
+        fullscreenContainer = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        web.visibility = View.VISIBLE
+        exitFullscreenUi()
     }
 
     // NOTE: we never call web.onPause() - that would stop background audio.
